@@ -20,7 +20,7 @@ P4_PROFILES = {
         "min_revision": minimum,
         "max_revision": maximum,
     }
-    for board in ("esp32_p4_nano", "ethermesh_1w")
+    for board in ("esp32_p4_nano", "ethermesh_1w", "ethermesh_duo")
     for environment, profile, variant, minimum, maximum in (
         (board, "pre_v3", "esp32p4_es", 1, 199),
         (board + "_v3", "v3", "esp32p4", 301, 399),

@@ -6,6 +6,7 @@
 #include "agc_maintenance.h"
 #include <cmath>
 #include "board_config.h"
+#include "radio_layout.h"
 #include "dhcp_routes.h"
 #include "ethernet_manager.h"
 #include "gps_manager.h"
@@ -207,6 +208,42 @@ static const char* radioStateLabel(const RuntimeStats::Snapshot& snap) {
     }
 }
 
+static void populateRadioModels(WebUiShared::Model& model) {
+    model.radios.clear();
+    const size_t count = RuntimeStats::radioCount();
+    for (size_t i = 0; i < count; ++i) {
+        RuntimeStats::RadioSnapshot snap{};
+        if (!RuntimeStats::captureRadio(i, snap)) continue;
+        WebUiShared::RadioEndpointModel endpoint;
+        endpoint.id = snap.id;
+        endpoint.label = snap.label ? snap.label : "";
+        endpoint.tcpPort = snap.tcpPort;
+        endpoint.ready = snap.ready;
+        endpoint.txReady = snap.txReady;
+        endpoint.busy = snap.busy;
+        endpoint.connectedClientIp = TCPServer::getClientIP(snap.id).c_str();
+        endpoint.radio.available = snap.present;
+        endpoint.radio.state = !snap.present ? "Unavailable" : !snap.ready ? "Error" :
+            snap.standby ? "Standby" : snap.busy ? "Busy" : "RX/Idle";
+        endpoint.radio.standby = snap.standby;
+        endpoint.radio.autoCadEnabled = snap.autoCadEnabled;
+        endpoint.radio.frequencyHz = snap.radio.freq_hz;
+        endpoint.radio.bandwidthHz = snap.radio.bandwidth_hz;
+        endpoint.radio.spreadingFactor = snap.radio.sf;
+        endpoint.radio.codingRate = snap.radio.cr;
+        endpoint.radio.txPowerDbm = snap.radio.power_dbm;
+        endpoint.radio.syncword = snap.radio.syncword;
+        endpoint.radio.preambleLength = snap.radio.preamble_len;
+        endpoint.counters.rxPackets = snap.status.rx_count;
+        endpoint.counters.txPackets = snap.status.tx_count;
+        endpoint.counters.crcErrors = snap.status.crc_errors;
+        endpoint.counters.lastRssiDbm = snap.status.last_rssi;
+        endpoint.counters.lastSnrDb = snap.status.last_snr / 10.0f;
+        endpoint.counters.noiseFloorDbm = snap.status.noise_floor_x10 / 10.0f;
+        model.radios.push_back(endpoint);
+    }
+}
+
 static WebUiShared::Model buildWebUiModel() {
     const auto& cfg = WifiManager::getConfig();
     const RuntimeStats::Snapshot snap = RuntimeStats::capture();
@@ -285,7 +322,8 @@ static WebUiShared::Model buildWebUiModel() {
     model.config.gateway = (uint32_t)cfg.gateway ? cfg.gateway.toString().c_str() : "";
     model.config.dns1 = (uint32_t)cfg.dns1 ? cfg.dns1.toString().c_str() : "";
     model.config.dns2 = (uint32_t)cfg.dns2 ? cfg.dns2.toString().c_str() : "";
-    model.config.tcpPort = cfg.tcpPort;
+    model.config.tcpPort = RadioLayout::port(0, cfg.tcpPort);
+    model.config.tcpPortReadOnly = RadioLayout::fixedPorts();
     model.config.tcpTokenSet = cfg.tcpToken.length() > 0;
     model.config.tcpToken = cfg.tcpToken.c_str();
     model.config.wifiExternalAntenna = cfg.wifiExternalAntenna;
@@ -363,6 +401,7 @@ static WebUiShared::Model buildWebUiModel() {
     model.counters.lastRssiDbm = snap.status.last_rssi;
     model.counters.lastSnrDb = snap.status.last_snr / 10.0f;
     model.counters.noiseFloorDbm = snap.status.noise_floor_x10 / 10.0f;
+    populateRadioModels(model);
     return model;
 }
 
@@ -628,7 +667,7 @@ static String buildNetworkJson(const WifiManager::Config& cfg,
         body += String(net.wifi_rssi_dbm);
     }
     body += F(",\"tcp_port\":");
-    body += String(cfg.tcpPort);
+    body += String(RadioLayout::port(0, cfg.tcpPort));
     body += F(",\"token_set\":");
     body += boolJson(cfg.tcpToken.length() > 0);
     body += F(",\"saved\":{");
@@ -656,7 +695,7 @@ static String buildConfigJson(const WifiManager::Config& cfg) {
     body += F(",\"tcp_token\":");
     body += jsonQuote(cfg.tcpToken);
     body += F(",\"tcp_port\":");
-    body += String(cfg.tcpPort);
+    body += String(RadioLayout::port(0, cfg.tcpPort));
     body += F(",\"use_static_ip\":");
     body += boolJson(cfg.useStaticIP);
     body += F(",\"static_ip\":");
@@ -732,6 +771,12 @@ static String buildStatsJson(const RuntimeStats::Snapshot& snap,
     body += buildNetworkJson(cfg, net);
     body += F(",\"gps\":");
     body += GPSManager::buildJson();
+    if (RadioLayout::count() > 1) {
+        WebUiShared::Model model;
+        populateRadioModels(model);
+        body += F(",\"radios\":");
+        body += WebUiShared::renderRadiosJson(model).c_str();
+    }
 #if defined(BOARD_STATION_G2) || defined(BOARD_STATION_G3)
     const auto& environment = snap.environment;
     body += F(",\"environment\":{\"sensor\":");
@@ -828,8 +873,10 @@ static bool applyConfigPatch(JsonVariantConst root,
             return false;
         }
         cfg.tcpPort = portVal.as<uint16_t>();
-        if (cfg.tcpPort == 0) {
-            error = "tcp_port must be between 1 and 65535.";
+        if (!RadioLayout::acceptsPrimaryPort(cfg.tcpPort)) {
+            error = RadioLayout::fixedPorts()
+                ? "TCP ports are assigned by this board's radio descriptors."
+                : "tcp_port must be between 1 and 65535; port 80 is reserved.";
             return false;
         }
     }
@@ -1445,6 +1492,13 @@ static void handleApiRadio() {
     sendJson(200, buildRadioJson(RuntimeStats::capture()));
 }
 
+static void handleApiRadios() {
+    if (!checkAuth()) return;
+    WebUiShared::Model model;
+    populateRadioModels(model);
+    sendJson(200, String(WebUiShared::renderRadiosJson(model).c_str()));
+}
+
 static void handleApiNetwork() {
     if (!checkAuth()) return;
 
@@ -1585,6 +1639,14 @@ static void handleHostnameSave() {
 
 static void handleNetworkSave() {
     if (!checkAuth()) return;
+    if (RadioLayout::fixedPorts() && httpServer->hasArg("port")) {
+        const long requestedPort = httpServer->arg("port").toInt();
+        if (requestedPort < 1 || requestedPort > 65535 ||
+            !RadioLayout::acceptsPrimaryPort(static_cast<uint16_t>(requestedPort))) {
+            httpServer->send(400, "text/plain", "TCP ports are assigned by this board's radio descriptors.\n");
+            return;
+        }
+    }
 
     WifiManager::Config cfg = WifiManager::getConfig();
     cfg.useStaticIP = httpServer->hasArg("static");
@@ -1899,6 +1961,7 @@ void begin(const String& hn, const String& tk) {
     httpServer->on("/api/temp", HTTP_GET, handleApiTemp);
     httpServer->on("/api/system", HTTP_GET, handleApiSystem);
     httpServer->on("/api/radio", HTTP_GET, handleApiRadio);
+    httpServer->on("/api/radios", HTTP_GET, handleApiRadios);
     httpServer->on("/api/network", HTTP_GET, handleApiNetwork);
     httpServer->on("/api/gps", HTTP_GET, handleApiGps);
     httpServer->on("/api/stats", HTTP_GET, handleApiStats);

@@ -18,6 +18,8 @@ v3.2. ECO/ROM banner names are not a substitute for reading the chip revision.
 | Waveshare ESP32-P4-Nano | `esp32_p4_nano_v3` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
 | MeshSmith EtherMesh-1W | `ethermesh_1w` | `esp32p4_es` | 1–199 (v0.1–v1.99) | 360 MHz | 55.03.38-1 / 3.3.8 / 5.5.4 |
 | MeshSmith EtherMesh-1W | `ethermesh_1w_v3` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
+| MeshSmith EtherMesh-Duo | `ethermesh_duo` | `esp32p4_es` | 1–199 (v0.1–v1.99) | 360 MHz | 55.03.38-1 / 3.3.8 / 5.5.4 |
+| MeshSmith EtherMesh-Duo | `ethermesh_duo_v3` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
 
 The stock Arduino SDKs do **not** include literal v3.0 in their production
 profile. Do not round `301` down to `300`, accept v2.x as "pre-v3", widen

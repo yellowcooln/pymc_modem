@@ -40,6 +40,16 @@ openHop Core connects to the modem through `USBLoRaRadio` or
 logic stay on the host; the modem handles the SX1262 physical layer:
 TX, RX, CAD, and LoRa parameter configuration.
 
+## Per-radio TCP endpoints (development)
+
+[EtherMesh-Duo and generic multi-radio carriers](docs/multi-radio.md) use one
+independent modem endpoint per SX1262. Duo labels **RF1 → TCP 5055** and
+**RF2 → TCP 5056** are board declarations, not special cases in the runtime.
+Both use the same Ethernet IP; forwarding and fabric policy stay in openHop.
+The new `ethermesh_duo` / `ethermesh_duo_v3` targets use two RAK13302 modules,
+not the EtherMesh-1W's E22P. Carrier wiring, fitted module power variants and
+physical RF/coexistence behavior still require hardware commissioning.
+
 ## Architecture
 
 ```
@@ -75,7 +85,7 @@ Wio use USB-CDC only.
 
 ## Project layout
 
-- **`firmware/`** — PlatformIO tree, twenty environments sharing one source.
+- **`firmware/`** — PlatformIO environments sharing one source.
   Each board lives in `include/boards/<env>.h`; `platformio.ini` picks
   one via `-DBOARD_<NAME>`. Prebuilt artifacts (ESP32: combined
   `firmware.factory.bin` plus `bootloader.bin / partitions.bin / firmware.bin`;

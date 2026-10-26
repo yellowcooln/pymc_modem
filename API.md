@@ -92,6 +92,26 @@ Station G3 example:
 `pa_high_power_enabled` and `station_g3_external_lna_enabled` are Station G3-only.
 The LNA setting controls receive mode; firmware always bypasses the LNA before TX.
 
+### `GET /api/radios` (ESP32)
+
+Returns a JSON array of per-radio snapshots. Every entry has `id` (zero-based),
+`label`, effective `tcp_port`, `present`, `ready`, `tx_ready`, `busy`,
+`connected_client_ip` (or `null`), a `radio` configuration object, and its own
+`counters` object. On EtherMesh-Duo the labels are RF1/RF2 and the ports are
+5055/5056. A failed radio remains distinguishable from the healthy endpoint.
+No TCP token is included in this radio-snapshot response.
+
+The same array is added as `radios` in `/api/stats` on multi-radio boards.
+Existing `/api/radio`, `/api/stats.radio` and `/api/stats.counters` remain
+**primary-radio projections**, not aggregate counters. Shared uptime,
+temperature, network configuration and firmware updates remain device-wide.
+This additive route uses the same LAN/HTTP-auth boundary as the other APIs.
+See [multi-radio behavior](docs/multi-radio.md).
+
+```bash
+curl -u admin:YOUR_PASSWORD http://192.168.1.42/api/radios
+```
+
 ### `GET /api/network`
 
 Returns live network status plus the saved network configuration.

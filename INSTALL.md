@@ -45,6 +45,20 @@ Do not reuse a legacy bundle or app-only update across silicon families. See
 recovery and the still-pending flasher/hardware acceptance. Adding these source
 environments does not make them available in an existing published release.
 
+### EtherMesh-Duo development target
+
+Build `ethermesh_duo` (pre-v3 P4) or `ethermesh_duo_v3` (supported production
+P4 silicon), matching the actual chip revision. These are dual-RAK13302
+source targets, not EtherMesh-1W binaries. Configure two modem-TCP entries
+in openHop against the same IP: **RF1 port 5055**, **RF2 port 5056**.
+USB/UART control remains primary/RF1-only; HTTP/OTA is shared device management.
+A saved TCP token applies independently to both network sessions.
+
+See [multi-radio setup and carrier extension](docs/multi-radio.md) before
+hardware bring-up. The current carrier pin map is retained from the earlier
+schematic but has not been independently reverified against a current netlist.
+Do not assume this development target is already in the published flasher.
+
 ### 1a. Browser flasher (recommended)
 
 Use the openHop browser flasher for supported modem boards:

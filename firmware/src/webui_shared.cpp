@@ -57,7 +57,7 @@ std::string uptime(uint32_t seconds) {
     return buffer;
 }
 
-std::string hexByte(uint8_t value) {
+std::string hexSyncword(uint16_t value) {
     char buffer[8];
     std::snprintf(buffer, sizeof(buffer), "0x%x", static_cast<unsigned>(value));
     return buffer;
@@ -79,6 +79,26 @@ void appendKv(std::string& body, const char* key, const std::string& value) {
     body += "</span><span class='v'>";
     body += value;
     body += "</span></div>";
+}
+
+
+std::string radioEndpointsHtml(const Model& m) {
+    if (m.radios.size() < 2) return "";
+    std::string out = "<h3>Radio endpoints</h3><p class='m'>Each port controls one radio. Forwarding is handled by openHop.</p>";
+    for (const auto& endpoint : m.radios) {
+        out += "<details open><summary>" + htmlEscape(endpoint.label) + " &mdash; TCP " + number(endpoint.tcpPort) + "</summary><div class='inside grid'>";
+        appendKv(out, "State", endpoint.ready ? htmlEscape(endpoint.radio.state) : "Not ready");
+        appendKv(out, "Client", endpoint.connectedClientIp.empty() ? "none" : htmlEscape(endpoint.connectedClientIp));
+        appendKv(out, "Frequency", fixed(endpoint.radio.frequencyHz / 1000000.0, 3) + " MHz");
+        appendKv(out, "Bandwidth", fixed(endpoint.radio.bandwidthHz / 1000.0, 1) + " kHz");
+        appendKv(out, "Spreading factor", "SF" + number(endpoint.radio.spreadingFactor));
+        appendKv(out, "TX configuration", endpoint.txReady ? "Valid" : "Not ready");
+        appendKv(out, "RX packets", number(endpoint.counters.rxPackets));
+        appendKv(out, "TX packets", number(endpoint.counters.txPackets));
+        appendKv(out, "CRC errors", number(endpoint.counters.crcErrors));
+        out += "</div></details>";
+    }
+    return out;
 }
 
 }  // namespace
@@ -148,7 +168,7 @@ std::string renderSetupPage(const SetupModel& m) {
     }
     body += "<label><input type='checkbox' name='static' value='1'";
     if (m.useStaticIp) body += " checked";
-    body += "> Use static IP (otherwise DHCP)</label><label>Static IP</label><input type='text' name='ip' value='" + htmlEscape(m.staticIp) + "' placeholder='192.168.1.42'><label>Gateway</label><input type='text' name='gw' value='" + htmlEscape(m.gateway) + "' placeholder='192.168.1.1'><label>Subnet mask</label><input type='text' name='sn' value='" + htmlEscape(m.subnet) + "' placeholder='255.255.255.0'><label>DNS 1</label><input type='text' name='dns1' value='" + htmlEscape(m.dns1) + "' placeholder='1.1.1.1'><label>DNS 2</label><input type='text' name='dns2' value='" + htmlEscape(m.dns2) + "' placeholder='8.8.8.8'><hr><label>Hostname <span class='hint'>(optional; blank = default mDNS name)</span></label><input type='text' name='hostname' autocomplete='off' maxlength='32' value='" + htmlEscape(m.hostname) + "' placeholder='ethermesh-1w'><label>TCP port</label><input type='number' name='port' min='1' max='65535' value='" + number(m.tcpPort) + "'><label>TCP auth token <span class='hint'>(optional; empty = no auth)</span></label><input type='text' name='token' autocomplete='off' value='" + htmlEscape(m.tcpToken) + "'><button type='submit'>Save &amp; Restart</button></form></body></html>";
+    body += "> Use static IP (otherwise DHCP)</label><label>Static IP</label><input type='text' name='ip' value='" + htmlEscape(m.staticIp) + "' placeholder='192.168.1.42'><label>Gateway</label><input type='text' name='gw' value='" + htmlEscape(m.gateway) + "' placeholder='192.168.1.1'><label>Subnet mask</label><input type='text' name='sn' value='" + htmlEscape(m.subnet) + "' placeholder='255.255.255.0'><label>DNS 1</label><input type='text' name='dns1' value='" + htmlEscape(m.dns1) + "' placeholder='1.1.1.1'><label>DNS 2</label><input type='text' name='dns2' value='" + htmlEscape(m.dns2) + "' placeholder='8.8.8.8'><hr><label>Hostname <span class='hint'>(optional; blank = default mDNS name)</span></label><input type='text' name='hostname' autocomplete='off' maxlength='32' value='" + htmlEscape(m.hostname) + "' placeholder='ethermesh-1w'><label>TCP port</label><input type='number' name='port' min='1' max='65535' value='" + number(m.tcpPort) + "'" + std::string(m.tcpPortReadOnly ? " readonly" : "") + "><label>TCP auth token <span class='hint'>(optional; empty = no auth)</span></label><input type='text' name='token' autocomplete='off' value='" + htmlEscape(m.tcpToken) + "'><button type='submit'>Save &amp; Restart</button></form></body></html>";
     return body;
 }
 
@@ -176,6 +196,8 @@ std::string renderRootPage(const Model& m) {
         body += "<p><strong>Link</strong> " + display(m.network.linkState) + "</p><p><strong>MAC</strong> " + display(m.network.mac) + "</p><p><strong>TCP status</strong> " + display(m.network.tcpStatus) + "</p>";
     }
     body += "<div class='chips'><span class='chip'>" + std::string(m.config.tcpTokenSet ? "openHop protected" : "openHop open") + "</span><span class='chip'>" + std::string(m.config.useStaticIp ? "Static network saved" : "DHCP mode") + "</span></div><p class='m'><a href='/stats'>View stats page</a></p></div>";
+
+    body += radioEndpointsHtml(m);
 
     if (m.capabilities.httpFirmwareUpload && m.capabilities.updateAvailable) {
         body += "<details open><summary>OTA Update</summary><div class='inside'><p>Upload an app-only <code>firmware.bin</code> over the LAN.</p><form method='POST' action='/update' enctype='multipart/form-data'><input type='file' name='firmware' accept='.bin' required><br><button type='submit'>Upload firmware.bin</button></form><p class='m'>CLI alternative: <code>curl -u admin:&lt;password&gt; -F firmware=@firmware.bin http://" + host + (m.capabilities.mdns ? ".local" : "") + "/update</code></p></div></details>";
@@ -206,7 +228,9 @@ std::string renderRootPage(const Model& m) {
     if (m.capabilities.wifi) {
         body += "<div class='checkline'><input type='checkbox' id='wifi_ps' name='wifi_ps' value='1'" + std::string(m.config.wifiPowerSave ? " checked" : "") + "><label for='wifi_ps' title='Disable for lower latency, higher power draw'>Wi-Fi power save</label></div>";
     }
-    body += "<label>openHop TCP port</label><input type='number' name='port' min='1' max='65535' value='" + number(m.config.tcpPort) + "'><p class='m'>Port 80 is reserved for this management server.</p><button type='submit'>Save network settings</button></form></div></details>";
+    body += "<label>openHop TCP port</label><input type='number' name='port' min='1' max='65535' value='" + number(m.config.tcpPort) + "'";
+    if (m.config.tcpPortReadOnly) body += " readonly";
+    body += "><p class='m'>" + std::string(m.config.tcpPortReadOnly ? "Ports are assigned by the board; see Radio endpoints." : "Port 80 is reserved for this management server.") + "</p><button type='submit'>Save network settings</button></form></div></details>";
     }
     if (m.capabilities.stationAgcControls && m.capabilities.writableManagement) {
         body += "<details open><summary>Station AGC Recovery</summary><div class='inside'>"
@@ -298,6 +322,7 @@ std::string renderStatsPage(const Model& m) {
         if (m.gps.fixValid) appendKv(body, "GPS location", fixed(m.gps.latitude, 6) + ", " + fixed(m.gps.longitude, 6));
     }
     body += "</div></div>";
+    body += radioEndpointsHtml(m);
     if (m.capabilities.radio && m.radio.available) {
         body += "<h3>Radio</h3><div class='grid'>";
         appendKv(body, "State", htmlEscape(m.radio.state));
@@ -306,7 +331,7 @@ std::string renderStatsPage(const Model& m) {
         appendKv(body, "Spreading factor", "SF" + number(m.radio.spreadingFactor));
         appendKv(body, "Coding rate", "4/" + number(m.radio.codingRate));
         appendKv(body, "TX power", number(m.radio.txPowerDbm) + " dBm");
-        appendKv(body, "Syncword", hexByte(m.radio.syncword));
+        appendKv(body, "Syncword", hexSyncword(m.radio.syncword));
         appendKv(body, "Preamble", number(m.radio.preambleLength));
         body += "</div>";
     }
@@ -335,9 +360,30 @@ std::string renderSystemJson(const Model& m) {
 }
 
 std::string renderRadioJson(const Model& m) {
-    std::string out = "{\"state\":" + quote(m.radio.state) + ",\"standby\":" + boolean(m.radio.standby) + ",\"auto_cad_enabled\":" + boolean(m.radio.autoCadEnabled) + ",\"frequency_hz\":" + number(m.radio.frequencyHz) + ",\"frequency_mhz\":" + fixed(m.radio.frequencyHz / 1000000.0, 3) + ",\"bandwidth_hz\":" + number(m.radio.bandwidthHz) + ",\"bandwidth_khz\":" + fixed(m.radio.bandwidthHz / 1000.0, 1) + ",\"spreading_factor\":" + number(m.radio.spreadingFactor) + ",\"coding_rate\":" + number(m.radio.codingRate) + ",\"tx_power_dbm\":" + number(m.radio.txPowerDbm) + ",\"syncword\":" + quote(hexByte(m.radio.syncword)) + ",\"syncword_value\":" + number(m.radio.syncword) + ",\"preamble_len\":" + number(m.radio.preambleLength);
+    std::string out = "{\"state\":" + quote(m.radio.state) + ",\"standby\":" + boolean(m.radio.standby) + ",\"auto_cad_enabled\":" + boolean(m.radio.autoCadEnabled) + ",\"frequency_hz\":" + number(m.radio.frequencyHz) + ",\"frequency_mhz\":" + fixed(m.radio.frequencyHz / 1000000.0, 3) + ",\"bandwidth_hz\":" + number(m.radio.bandwidthHz) + ",\"bandwidth_khz\":" + fixed(m.radio.bandwidthHz / 1000.0, 1) + ",\"spreading_factor\":" + number(m.radio.spreadingFactor) + ",\"coding_rate\":" + number(m.radio.codingRate) + ",\"tx_power_dbm\":" + number(m.radio.txPowerDbm) + ",\"syncword\":" + quote(hexSyncword(m.radio.syncword)) + ",\"syncword_value\":" + number(m.radio.syncword) + ",\"preamble_len\":" + number(m.radio.preambleLength);
     if (m.capabilities.heltecV43Controls) out += ",\"heltec_v43_external_lna_enabled\":" + boolean(m.config.heltecV43ExternalLnaEnabled) + ",\"heltec_v43_fem_lna_bypassed\":" + boolean(m.config.heltecV43FemLnaBypassed) + ",\"agc_reset_interval_sec\":" + number(m.config.agcResetIntervalSec);
     return out + "}";
+}
+
+std::string renderRadiosJson(const Model& m) {
+    std::string out = "[";
+    for (size_t i = 0; i < m.radios.size(); ++i) {
+        if (i) out += ",";
+        const auto& endpoint = m.radios[i];
+        Model view;
+        view.radio = endpoint.radio;
+        view.counters = endpoint.counters;
+        out += "{\"id\":" + number(endpoint.id) + ",\"label\":" + quote(endpoint.label);
+        out += ",\"tcp_port\":" + number(endpoint.tcpPort);
+        out += ",\"present\":" + boolean(endpoint.radio.available);
+        out += ",\"ready\":" + boolean(endpoint.ready);
+        out += ",\"tx_ready\":" + boolean(endpoint.txReady);
+        out += ",\"busy\":" + boolean(endpoint.busy);
+        out += ",\"connected_client_ip\":" + nullableString(endpoint.connectedClientIp);
+        out += ",\"radio\":" + renderRadioJson(view);
+        out += ",\"counters\":" + renderCountersJson(view) + "}";
+    }
+    return out + "]";
 }
 
 std::string renderCountersJson(const Model& m) {
@@ -383,7 +429,9 @@ std::string renderGpsJson(const Model& m) {
 std::string renderStatsJson(const Model& m) {
     std::string out = "{\"battery_voltage_mv\":" + (m.battery.voltageValid ? number(m.battery.voltageMv) : "null") + ",\"battery_voltage_v\":" + (m.battery.voltageValid ? fixed(m.battery.voltageMv / 1000.0, 3) : "null");
     if (m.battery.chargeRateAvailable) out += ",\"solar_charge_rate_percent_per_hour\":" + (m.battery.chargeRateValid ? fixed(m.battery.chargeRatePctPerHour, 3) : "null");
-    out += ",\"system\":" + renderSystemJson(m) + ",\"radio\":" + renderRadioJson(m) + ",\"counters\":" + renderCountersJson(m) + ",\"network\":" + renderNetworkJson(m) + ",\"gps\":" + renderGpsJson(m) + "}";
+    out += ",\"system\":" + renderSystemJson(m) + ",\"radio\":" + renderRadioJson(m) + ",\"counters\":" + renderCountersJson(m) + ",\"network\":" + renderNetworkJson(m) + ",\"gps\":" + renderGpsJson(m);
+    if (m.radios.size() > 1) out += ",\"radios\":" + renderRadiosJson(m);
+    out += "}";
     return out;
 }
 

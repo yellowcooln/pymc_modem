@@ -35,6 +35,12 @@ def compile_routes(directory, source=None, fixture=None):
     consumer = main[start:main.index("\n#endif", start)]
     preamble = (FIRMWARE / "tools/wifi_recovery_stubs/recovery.cpp").read_text().split("int main(", 1)[0]
     (directory / "network_wifi.h").write_text(preamble + "\nvoid consumeFromMain(){\n" + consumer + "\n}\n")
+    selected_fixture = fixture or FIRMWARE / "tests/dhcp_routes_test.cpp"
+    if fixture:
+        text = fixture.read_text().replace('TCPServer::authenticated', 'TCPServer::sessions[0].authenticated').replace(
+            'TCPServer::parser', 'TCPServer::sessions[0].parser')
+        selected_fixture = directory / "session_fixture.cpp"
+        selected_fixture.write_text(text)
     subprocess.run([
         "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
         "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
@@ -43,7 +49,7 @@ def compile_routes(directory, source=None, fixture=None):
         "-I" + str(FIRMWARE / "tools/wifi_recovery_stubs"),
         "-I" + str(FIRMWARE / "include"),
         str(source or FIRMWARE / "src/dhcp_routes.cpp"),
-        str(fixture or FIRMWARE / "tests/dhcp_routes_test.cpp"), "-o", str(binary),
+        str(selected_fixture), "-o", str(binary),
     ], check=True)
     return binary
 
